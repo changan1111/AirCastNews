@@ -10,3 +10,10 @@ __pycache__/
 __pycache__/
 *.pyc
 acceptance/evidence.json
+# Mac and Windows system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# never commit private keys
+*.pem
