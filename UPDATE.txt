@@ -1,0 +1,6 @@
+Backend only: copy over the same paths (after fix ... fix6). No npm build, no migration.
+Add to .env.windows:
+AIRCAST_PROXY_AUDIO_KBPS=64
+AIRCAST_PROXY_AUDIO_CHANNELS=2     (1 = mono, smaller)
+Stop AirCast, free port 8000, windows\start_windows.bat. Only new proxies use it.
+Check: ffmpeg command line contains  -b:a 64k
