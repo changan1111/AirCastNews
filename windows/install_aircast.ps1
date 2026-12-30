@@ -73,7 +73,9 @@ Say "Creating your admin login"
 $env:AIRCAST_NEW_PASSWORD = $p1
 try {
     Push-Location "$Root\backend"
-    $out = & "$Root\backend\.venv\Scripts\python.exe" -m app.cli create-user $admin admin "Administrator" 2>&1
+    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"   # keep the whole Python error, not only its first line
+    $out = & "$Root\backend\.venv\Scripts\python.exe" -m app.cli create-user $admin admin "Administrator" 2>&1 | ForEach-Object { "$_" }
+    $ErrorActionPreference = $old
     if ($LASTEXITCODE -ne 0) {
         if (($out | Out-String) -match "duplicate|already exists|UniqueViolation") { Write-Host "The user '$admin' already exists: kept as it is (its password is unchanged)." -ForegroundColor Yellow }
         else { throw ("Could not create the admin login: " + ($out | Out-String)) }
