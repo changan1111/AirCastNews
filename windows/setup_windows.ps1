@@ -78,17 +78,42 @@ if ($NasRoot) {      # the NAS folder given to the installer
 Import-AirCastEnv $envFile
 
 Say "3/6 Creating the database"
-if ($PgPassword) { $env:PGPASSWORD = $PgPassword } else {
-    $secure = Read-Host "Password of the PostgreSQL 'postgres' user (chosen when PostgreSQL was installed)" -AsSecureString
-    $env:PGPASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+# Already set up by an earlier run? Then AirCast's own database login works and the 'postgres' password is not needed.
+$env:PGPASSWORD = $env:AIRCAST_DB_PASSWORD
+$old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+& $psql -w -h localhost -U aircast -d aircast -tAc "SELECT 1" 2>&1 | Out-Null
+$ready = $LASTEXITCODE -eq 0
+$ErrorActionPreference = $old
+Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
+if ($ready) { Write-Host "The AirCast database already exists: kept as it is." } else {
+    function Read-PgPassword {
+        $secure = Read-Host "Password of the PostgreSQL 'postgres' user (chosen when PostgreSQL was installed)" -AsSecureString
+        [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+    }
+    function Test-PgLogin {
+        $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+        & $psql -w -h localhost -U postgres -d postgres -tAc "SELECT 1" 2>&1 | Out-Null
+        $ok = $LASTEXITCODE -eq 0
+        $ErrorActionPreference = $old
+        return $ok
+    }
+    # A PostgreSQL that was already on this PC keeps its own password, so ask for it (3 tries).
+    if ($PgPassword) { $env:PGPASSWORD = $PgPassword } else { $env:PGPASSWORD = Read-PgPassword }
+    $ok = Test-PgLogin
+    for ($try = 1; -not $ok -and $try -le 3; $try++) {
+        Write-Host "PostgreSQL is already installed here and needs its own 'postgres' password (try $try of 3)." -ForegroundColor Yellow
+        $env:PGPASSWORD = Read-PgPassword
+        $ok = Test-PgLogin
+    }
+    if (-not $ok) { throw "Could not log in to PostgreSQL. Check the password and that the PostgreSQL service is running." }
+    $q = { param($sql) (& $psql -h localhost -U postgres -d postgres -tAc $sql) }
+    & $psql -h localhost -U postgres -d postgres -tAc "SELECT 1" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not log in to PostgreSQL. Check the password and that the PostgreSQL service is running." }
+    if (-not ((& $q "SELECT 1 FROM pg_roles WHERE rolname='aircast'") -match "1")) { Exec $psql @("-h","localhost","-U","postgres","-d","postgres","-qc","CREATE ROLE aircast LOGIN") }
+    Exec $psql @("-h","localhost","-U","postgres","-d","postgres","-qc","ALTER ROLE aircast PASSWORD '$($env:AIRCAST_DB_PASSWORD)'")
+    if (-not ((& $q "SELECT 1 FROM pg_database WHERE datname='aircast'") -match "1")) { Exec $psql @("-h","localhost","-U","postgres","-d","postgres","-qc","CREATE DATABASE aircast OWNER aircast") }
+    Remove-Item Env:PGPASSWORD
 }
-$q = { param($sql) (& $psql -h localhost -U postgres -d postgres -tAc $sql) }
-& $psql -h localhost -U postgres -d postgres -tAc "SELECT 1" | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "Could not log in to PostgreSQL. Check the password and that the PostgreSQL service is running." }
-if (-not ((& $q "SELECT 1 FROM pg_roles WHERE rolname='aircast'") -match "1")) { Exec $psql @("-h","localhost","-U","postgres","-d","postgres","-qc","CREATE ROLE aircast LOGIN") }
-Exec $psql @("-h","localhost","-U","postgres","-d","postgres","-qc","ALTER ROLE aircast PASSWORD '$($env:AIRCAST_DB_PASSWORD)'")
-if (-not ((& $q "SELECT 1 FROM pg_database WHERE datname='aircast'") -match "1")) { Exec $psql @("-h","localhost","-U","postgres","-d","postgres","-qc","CREATE DATABASE aircast OWNER aircast") }
-Remove-Item Env:PGPASSWORD
 
 Say "4/6 Choosing Python and installing the packages"
 function Get-PythonCandidates {
